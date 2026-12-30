@@ -150,4 +150,24 @@ static void test_finder_catalog(NSString *tmp_root) {
         if (pass == 0) SEC_CHECK(changedCount == 3u);
         else SEC_CHECK(changedCount == 0u);
     }
+
+    // Xcode's bundled tools are discovered; a tool inside another app with a similar name is not.
+    NSString *dev = [tmp_root stringByAppendingPathComponent:@"DevApps"];
+    for (NSArray<NSString *> *row in @[
+        @[@"Xcode-beta.app", @"com.apple.dt.Xcode", @"Xcode"],
+        @[@"Xcode-beta.app/Contents/Applications/DeviceHub.app", @"com.apple.dt.Devices", @"Device Hub"],
+        @[@"Xcodes.app", @"com.example.xcodes", @"Xcodes"],
+        @[@"Xcodes.app/Contents/Applications/Inner.app", @"com.example.inner", @"Inner"],
+    ]) {
+        NSString *c = [[dev stringByAppendingPathComponent:row[0]] stringByAppendingPathComponent:@"Contents"];
+        SEC_CHECK([fm createDirectoryAtPath:c withIntermediateDirectories:YES attributes:nil error:nil]);
+        NSDictionary *plist = @{@"CFBundleIdentifier": row[1], @"CFBundleDisplayName": row[2]};
+        SEC_CHECK([plist writeToFile:[c stringByAppendingPathComponent:@"Info.plist"] atomically:YES]);
+    }
+    NSString *empty = [tmp_root stringByAppendingPathComponent:@"NoCoreServices"];
+    uint64_t xn = scan_app_roots(empty, @[@[dev, @3]], nil, NO, NULL, 0, 0, buf, sizeof(buf), NULL, NULL);
+    NSString *xrows = [[NSString alloc] initWithBytes:buf length:xn encoding:NSUTF8StringEncoding];
+    SEC_CHECK([xrows componentsSeparatedByString:@"\n"].count == 4);
+    SEC_CHECK([xrows containsString:@"\tcom.apple.dt.Devices\tDeviceHub\tDevice Hub\t\t1\t0\t0\t"]);
+    SEC_CHECK(![xrows containsString:@"com.example.inner"]);
 }

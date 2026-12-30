@@ -463,6 +463,13 @@ static NSArray<NSString *> *app_dir_names(NSString *dirPath) {
     return names;
 }
 
+// Xcode by bundle ID, so renamed copies (Xcode-beta.app) match and tools like Xcodes.app do not.
+static BOOL app_is_xcode(NSString *path) {
+    if (![path.lastPathComponent.lowercaseString hasPrefix:@"xcode"]) return NO;
+    NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[path stringByAppendingPathComponent:@"Contents/Info.plist"]];
+    return [info[@"CFBundleIdentifier"] isEqual:@"com.apple.dt.Xcode"];
+}
+
 static void collect_app_bundles(
     NSString *dirPath,
     NSArray<NSString *> *names,
@@ -640,6 +647,15 @@ static uint64_t scan_app_roots(
             int prio = [pair[1] intValue];
             collect_app_bundles(root, app_dir_names(root), prio, seenCanon, cacheMap, runPaths, runBids, outTsv, newCacheTsv,
                             &cacheDirty, ignore_cache != 0, changed, changed_ctx);
+
+            // Xcode's own tools (Device Hub, Instruments, etc.) live inside its bundle.
+            for (NSString *nm in app_dir_names(root)) {
+                NSString *xcode = [root stringByAppendingPathComponent:nm];
+                if (!app_is_xcode(xcode)) continue;
+                NSString *tools = [xcode stringByAppendingPathComponent:@"Contents/Applications"];
+                collect_app_bundles(tools, app_dir_names(tools), 1, seenCanon, cacheMap, runPaths, runBids, outTsv, newCacheTsv,
+                                &cacheDirty, ignore_cache != 0, changed, changed_ctx);
+            }
 
             // Depth-1 non-symlink, non-.app subdirectories (e.g. /Applications/Utilities)
             DIR *d = opendir(root.fileSystemRepresentation);
